@@ -112,10 +112,8 @@ ota:
 # -----------------------------------------------------------------------------
 external_components:
   - source:
-      type: git
-      url: https://github.com/jtenniswood/espframe
-      ref: ${package_ref}
-      path: components
+      type: local
+      path: ../components
     components: [gsl3680, remote_image, espframe]
     refresh: 0s
 
