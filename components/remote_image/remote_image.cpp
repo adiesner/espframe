@@ -506,5 +506,28 @@ void OnlineImage::add_on_error_callback(std::function<void()> &&callback) {
   this->download_error_callback_.add(std::move(callback));
 }
 
+bool OnlineImage::load_from_buffer(const uint8_t *data, size_t size, int width, int height) {
+  size_t needed = this->get_buffer_size_(width, height);
+  if (size != needed) {
+    ESP_LOGE(TAG, "Cache buffer size mismatch: got %zu, expected %zu", size, needed);
+    return false;
+  }
+  size_t allocated = this->resize_(width, height);
+  if (allocated == 0) {
+    ESP_LOGE(TAG, "Failed to allocate buffer for cached image");
+    return false;
+  }
+  memcpy(this->buffer_, data, size);
+  this->data_start_ = this->buffer_;
+  this->width_ = width;
+  this->height_ = height;
+#ifdef USE_LVGL
+  this->dsc_.data = this->buffer_ + 1;
+  this->get_lv_img_dsc();
+#endif
+  ESP_LOGI(TAG, "Loaded cached image %dx%d (%zu bytes)", width, height, size);
+  return true;
+}
+
 }  // namespace remote_image
 }  // namespace esphome

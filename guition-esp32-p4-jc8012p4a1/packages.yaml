@@ -21,6 +21,7 @@ packages:
   connectivity:    !include addon/connectivity.yaml
   immich_config:   !include addon/immich_config.yaml
   immich_filter:   !include addon/immich_filter.yaml
+  image_cache:     !include addon/image_cache.yaml
   # ---------------------------------------------------------------------------
   # Addons: backlight, time, display effects
   # ---------------------------------------------------------------------------

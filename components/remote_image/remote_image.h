@@ -112,6 +112,21 @@ class OnlineImage : public PollingComponent,
   int get_fixed_height() const { return this->fixed_height_; }
   image::ImageType image_type() const { return this->type_; }
 
+  /** Get a pointer to the decoded pixel buffer (nullptr if not yet decoded). */
+  const uint8_t *get_buffer() const { return this->buffer_; }
+  /** Get the size of the decoded pixel buffer in bytes. */
+  size_t get_buffer_size() const { return this->buffer_ ? this->get_buffer_size_() : 0; }
+  int get_buffer_width() const { return this->buffer_width_; }
+  int get_buffer_height() const { return this->buffer_height_; }
+
+  /**
+   * Load a pre-decoded pixel buffer directly (e.g. from SD cache).
+   * The caller provides a buffer of exactly get_buffer_size_(width, height) bytes.
+   * Ownership of the data is copied into the internal buffer.
+   * Returns true on success.
+   */
+  bool load_from_buffer(const uint8_t *data, size_t size, int width, int height);
+
  protected:
   bool validate_url_(const std::string &url);
 

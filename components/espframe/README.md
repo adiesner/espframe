@@ -14,23 +14,26 @@ ESPHome component that provides shared C++ helpers for the Espframe-for-Immich d
 | `espframe_helpers.h` | Main entry: data types (`PhotoMeta`, `SlotMeta`, `DisplayMeta`), copy helpers, and `parse_immich_asset_and_fill_slot`. Include this from YAML lambdas when you need slot/display types or Immich parsing. |
 | `date_utils.h` | Month names, URL normalization, and human‑readable date/time-ago formatting. |
 | `immich_helpers.h` | Immich API: search body builder, UUID array builder, and JSON asset parser filling `ImmichAssetMeta`. |
+| `image_cache.h` | SD card image cache: offline fallback storing display-resized images and `PhotoMeta` JSON sidecars keyed by `asset_id`. |
 | `sun_calc.h` | Timezone coordinate lookup and NOAA-based sunrise/sunset calculation. |
 
 ## Constants
 
 Defined in the headers:
 
-| Constant | Header | Value / meaning |
-|----------|--------|------------------|
-| `MAX_ERROR_RETRIES` | `espframe_helpers.h` | `3` — suggested max retries for Immich API or download failures. |
-| `ACCENT_GRID_SIZE` | `espframe_helpers.h` | `20` — grid size used for sampling accent colour from images. |
-| `ZOOM_IDENTITY` | `immich_helpers.h` | `256` — no zoom (1:1). |
-| `PANORAMA_MIN_ASPECT` | `immich_helpers.h` | `1.6f` — minimum aspect ratio treated as panorama. |
-| `PANORAMA_MAX_ASPECT` | `immich_helpers.h` | `2.0f` — maximum aspect ratio for panorama zoom calculation. |
-| `MONTH_NAMES` | `date_utils.h` | `""`, `"Jan"` … `"Dec"` — short month names (index 0 unused). |
+| Constant | Header | Value / meaning                                                               |
+|----------|--------|-------------------------------------------------------------------------------|
+| `MAX_ERROR_RETRIES` | `espframe_helpers.h` | `3` — suggested max retries for Immich API or download failures.              |
+| `ACCENT_GRID_SIZE` | `espframe_helpers.h` | `20` — grid size used for sampling accent colour from images.                 |
+| `ZOOM_IDENTITY` | `immich_helpers.h` | `256` — no zoom (1:1).                                                        |
+| `PANORAMA_MIN_ASPECT` | `immich_helpers.h` | `1.6f` — minimum aspect ratio treated as panorama.                            |
+| `PANORAMA_MAX_ASPECT` | `immich_helpers.h` | `2.0f` — maximum aspect ratio for panorama zoom calculation.                  |
+| `DEFAULT_MAX_CACHED_FILES` | `image_cache.h` | `500` — default max cached image pairs on SD.                                 |
+| `DEFAULT_CACHE_ROOT` | `image_cache.h` | `"/sdcard/cache"` — default SD cache directory.                               |
+| `MONTH_NAMES` | `date_utils.h` | `""`, `"Jan"` … `"Dec"` — short month names (index 0 unused).                 |
 | `TZ_DATA` | `sun_calc.h` | Array of `TzInfo` (tz id, lat, lon, POSIX TZ string) for many IANA timezones. |
-| `TZ_DATA_COUNT` | `sun_calc.h` | Number of entries in `TZ_DATA`. |
-| `DEG_TO_RAD`, `RAD_TO_DEG` | `sun_calc.h` | Angle conversion constants. |
+| `TZ_DATA_COUNT` | `sun_calc.h` | Number of entries in `TZ_DATA`.                                               |
+| `DEG_TO_RAD`, `RAD_TO_DEG` | `sun_calc.h` | Angle conversion constants.                                                   |
 
 ---
 
@@ -250,6 +253,40 @@ Parses a timezone label string that contains `"GMT"` and an optional offset (e.g
 ```cpp
 float tz_offset = parse_tz_offset(id(timezone_select).current_option());
 ```
+
+---
+
+### image_cache.h
+
+All functions are in the `espframe::cache` namespace.
+
+#### `write_entry(root, asset_id, img_data, img_size, meta)`
+
+Writes a cache entry: raw pixel buffer as `<asset_id>.img` and `PhotoMeta` as `<asset_id>.json`. Uses temp files + rename for atomicity. Returns `true` on success.
+
+#### `read_entry(root, asset_id, &out_img, &out_img_size, out_meta)` *(requires USE_JSON)*
+
+Reads a cache entry. Caller must `delete[]` the returned `out_img` buffer. Returns `true` only if both files exist and parse correctly; deletes invalid pairs with a warning log.
+
+#### `delete_pair(root, asset_id, reason)`
+
+Deletes both `.img` and `.json` for the given `asset_id`. Emits `ESP_LOGW` with the reason.
+
+#### `evict_if_needed(root, max_files)`
+
+Lists all cached entries, sorts by mtime (oldest first), and deletes pairs exceeding `max_files`.
+
+#### `pick_random_cached(root)`
+
+Returns a random cached `asset_id`, or empty string if no entries exist.
+
+#### `is_cache_available(root)`
+
+Returns `true` if the `/sdcard` mount point directory exists.
+
+#### `list_cached_entries(root)`
+
+Returns a vector of `CacheFileInfo` (asset_id + mtime), sorted oldest first. Cleans up orphan files (`.img` without `.json` and vice-versa).
 
 ---
 

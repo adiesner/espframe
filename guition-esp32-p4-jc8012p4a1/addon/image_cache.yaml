@@ -1,0 +1,157 @@
+# =============================================================================
+# IMAGE CACHE - Offline SD cache for Immich images
+# =============================================================================
+# Caches display-resized images and PhotoMeta sidecar JSON on the SD card.
+# Used ONLY as an offline fallback when the Immich server is unreachable
+# (network timeout). HTTP 4xx/5xx errors do NOT trigger cache reads.
+#
+# Cache entries are keyed by asset_id with paired files:
+#   /sdcard/cache/<asset_id>.img   — raw display-sized pixel buffer
+#   /sdcard/cache/<asset_id>.json  — PhotoMeta fields
+#
+# Invalid pairs (missing or corrupt file) are deleted immediately.
+# Eviction: oldest entries by mtime when max_cached_images is exceeded.
+# =============================================================================
+
+substitutions:
+  cache_root: "/sdcard/cache"
+  max_cached_images: "500"
+
+globals:
+  - id: cache_enabled
+    type: bool
+    initial_value: 'false'
+
+# At boot, check if SD card is mounted and enable caching
+esphome:
+  on_boot:
+    priority: -200
+    then:
+      - lambda: |-
+          if (espframe::cache::is_cache_available()) {
+            id(cache_enabled) = true;
+            ESP_LOGI("image_cache", "SD card detected, image cache enabled (root: ${cache_root}, max: ${max_cached_images})");
+            espframe::cache::ensure_directory("${cache_root}");
+            espframe::cache::evict_if_needed("${cache_root}", ${max_cached_images});
+          } else {
+            ESP_LOGI("image_cache", "No SD card detected, image cache disabled");
+          }
+
+script:
+  # ---------------------------------------------------------------------------
+  # Write cache entry for a slot after successful image download
+  # ---------------------------------------------------------------------------
+  - id: cache_write_slot
+    mode: queued
+    max_runs: 3
+    parameters:
+      slot: int
+    then:
+      - lambda: |-
+          if (!id(cache_enabled)) return;
+
+          auto &meta = (slot == 0) ? id(slot0) : (slot == 1) ? id(slot1) : id(slot2);
+          if (meta.asset_id.empty()) return;
+
+          auto *img = (slot == 0) ? id(immich_img_0) : (slot == 1) ? id(immich_img_1) : id(immich_img_2);
+          const uint8_t *buf = img->get_buffer();
+          size_t buf_size = img->get_buffer_size();
+          if (!buf || buf_size == 0) {
+            ESP_LOGW("image_cache", "No pixel buffer for slot %d, skipping cache write", slot);
+            return;
+          }
+
+          PhotoMeta pm;
+          static_cast<PhotoMeta&>(pm) = static_cast<const PhotoMeta&>(meta);
+          espframe::cache::write_entry("${cache_root}", meta.asset_id, buf, buf_size, pm);
+          espframe::cache::evict_if_needed("${cache_root}", ${max_cached_images});
+
+  # ---------------------------------------------------------------------------
+  # Offline fallback: load a random cached image into the active slot
+  # Falls back to connection failed overlay if cache is empty or corrupt.
+  # ---------------------------------------------------------------------------
+  - id: cache_load_fallback
+    mode: single
+    then:
+      - lambda: |-
+          if (!id(cache_enabled)) {
+            ESP_LOGW("image_cache", "Cache not available for offline fallback");
+            if (id(last_photo_displayed_ms) == 0) id(last_photo_displayed_ms) = millis();
+            lv_label_set_text(id(connection_failed_title), "Unable to connect to Immich");
+            lv_label_set_text(id(connection_failed_subtitle), "Check your internet connection and\nthe health of your Immich server.");
+            lv_obj_clear_flag(id(connection_failed_overlay), LV_OBJ_FLAG_HIDDEN);
+            id(connection_failed_dim).execute();
+            id(connection_failed_shift).execute();
+            return;
+          }
+
+          std::string asset_id = espframe::cache::pick_random_cached("${cache_root}");
+          if (asset_id.empty()) {
+            ESP_LOGW("image_cache", "No cached images available for offline fallback");
+            if (id(last_photo_displayed_ms) == 0) id(last_photo_displayed_ms) = millis();
+            lv_label_set_text(id(connection_failed_title), "Unable to connect to Immich");
+            lv_label_set_text(id(connection_failed_subtitle), "Check your internet connection and\nthe health of your Immich server.");
+            lv_obj_clear_flag(id(connection_failed_overlay), LV_OBJ_FLAG_HIDDEN);
+            id(connection_failed_dim).execute();
+            id(connection_failed_shift).execute();
+            return;
+          }
+
+          uint8_t *img_data = nullptr;
+          size_t img_size = 0;
+          PhotoMeta meta;
+          if (!espframe::cache::read_entry("${cache_root}", asset_id, &img_data, &img_size, meta)) {
+            ESP_LOGW("image_cache", "Failed to read cache entry '%s'", asset_id.c_str());
+            if (id(last_photo_displayed_ms) == 0) id(last_photo_displayed_ms) = millis();
+            lv_label_set_text(id(connection_failed_title), "Unable to connect to Immich");
+            lv_label_set_text(id(connection_failed_subtitle), "Check your internet connection and\nthe health of your Immich server.");
+            lv_obj_clear_flag(id(connection_failed_overlay), LV_OBJ_FLAG_HIDDEN);
+            id(connection_failed_dim).execute();
+            id(connection_failed_shift).execute();
+            return;
+          }
+
+          int s = id(active_slot);
+          auto *img = (s == 0) ? id(immich_img_0) : (s == 1) ? id(immich_img_1) : id(immich_img_2);
+          auto &slot_meta = (s == 0) ? id(slot0) : (s == 1) ? id(slot1) : id(slot2);
+
+          int w = img->get_fixed_width();
+          int h = img->get_fixed_height();
+          if (w == 0 || h == 0) {
+            w = 1280;
+            h = 800;
+          }
+
+          bool loaded = img->load_from_buffer(img_data, img_size, w, h);
+          delete[] img_data;
+
+          if (!loaded) {
+            ESP_LOGW("image_cache", "Failed to load cached image into display buffer");
+            if (id(last_photo_displayed_ms) == 0) id(last_photo_displayed_ms) = millis();
+            lv_label_set_text(id(connection_failed_title), "Unable to connect to Immich");
+            lv_label_set_text(id(connection_failed_subtitle), "Check your internet connection and\nthe health of your Immich server.");
+            lv_obj_clear_flag(id(connection_failed_overlay), LV_OBJ_FLAG_HIDDEN);
+            id(connection_failed_dim).execute();
+            id(connection_failed_shift).execute();
+            return;
+          }
+
+          // Fill slot metadata from cache
+          static_cast<PhotoMeta&>(slot_meta) = meta;
+          slot_meta.pending_asset_id = meta.asset_id;
+          slot_meta.ready = true;
+          slot_meta.is_portrait = false;
+          slot_meta.companion_url = "";
+          slot_meta.datetime = "";
+
+          copy_slot_to_display(slot_meta, id(current_display));
+          id(current_display).valid = true;
+          id(active_slot_displayed) = true;
+          id(immich_download_retries) = 0;
+
+          ESP_LOGI("image_cache", "OFFLINE FALLBACK: showing cached '%s' (%s | %s)",
+                   meta.asset_id.c_str(), meta.date.c_str(), meta.location.c_str());
+
+          id(immich_display_current).execute();
+
+

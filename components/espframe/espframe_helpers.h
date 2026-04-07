@@ -66,3 +66,7 @@ inline std::string parse_immich_asset_and_fill_slot(const std::string &body,
   return img_url;
 }
 #endif  // USE_JSON
+
+// Include image cache after PhotoMeta is fully defined
+#include "image_cache.h"
+

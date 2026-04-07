@@ -163,6 +163,7 @@ remote_image:
             }
             id(immich_download_retries) = 0;
             ESP_LOGD("immich", "Slot %d ready: %s", slot, meta.asset_id.c_str());
+            id(cache_write_slot).execute(slot);
             bool is_active = (id(active_slot) == slot);
             if (is_active) {
               copy_slot_to_display(meta, id(current_display));
@@ -223,6 +224,7 @@ remote_image:
             }
             id(immich_download_retries) = 0;
             ESP_LOGD("immich", "Slot %d ready: %s", slot, meta.asset_id.c_str());
+            id(cache_write_slot).execute(slot);
             bool is_active = (id(active_slot) == slot);
             if (is_active) {
               copy_slot_to_display(meta, id(current_display));
@@ -283,6 +285,7 @@ remote_image:
             }
             id(immich_download_retries) = 0;
             ESP_LOGD("immich", "Slot %d ready: %s", slot, meta.asset_id.c_str());
+            id(cache_write_slot).execute(slot);
             bool is_active = (id(active_slot) == slot);
             if (is_active) {
               copy_slot_to_display(meta, id(current_display));
